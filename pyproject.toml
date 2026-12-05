@@ -13,6 +13,7 @@ dependencies = [
     "gradio",
     "httpx",
     "langgraph",
+    "pillow",
     "pydantic>=2",
     "python-dotenv",
 ]

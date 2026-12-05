@@ -9,6 +9,7 @@ Return one JSON object with:
   - narration: what the voiceover says
   - on_screen_text: a few words shown on screen
   - visual_prompt: a concrete description of one vertical image, with no text in it
+  - keywords: 2 to 4 plain words for finding a matching stock photo
   - duration_s: seconds, matched to the narration at about 2.5 words per second
 - cta: one closing call to action
 - caption: the post caption

@@ -1,5 +1,6 @@
 """The only module that calls a model API."""
 
+import base64
 import hashlib
 import json
 import os
@@ -58,28 +59,45 @@ class LLMClient:
         self.sleep = sleep
         self.usage = Usage()
 
-    def cache_path(self, prompt: str, schema: type[BaseModel]) -> Path:
-        key = json.dumps([prompt, self.model, schema.model_json_schema()], sort_keys=True)
+    def cache_path(
+        self, prompt: str, schema: type[BaseModel], image: bytes | None = None
+    ) -> Path:
+        parts = [prompt, self.model, schema.model_json_schema()]
+        if image is not None:
+            parts.append(hashlib.sha256(image).hexdigest())
+        key = json.dumps(parts, sort_keys=True)
         return self.cache_dir / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
 
-    def generate(self, prompt: str, schema: type[BaseModel], deadline: float | None = None) -> str:
+    def generate(
+        self,
+        prompt: str,
+        schema: type[BaseModel],
+        deadline: float | None = None,
+        image: bytes | None = None,  # JPEG
+    ) -> str:
         """Return the model's raw JSON text, from the cache when possible."""
-        path = self.cache_path(prompt, schema)
+        path = self.cache_path(prompt, schema, image)
         if self.use_cache and path.exists():
             self.usage.cache_hits += 1
             return json.loads(path.read_text(encoding="utf-8"))["text"]
-        text = self._request(prompt, schema.model_json_schema(), deadline)
+        text = self._request(prompt, schema.model_json_schema(), deadline, image)
         if self.use_cache:
             path.parent.mkdir(parents=True, exist_ok=True)
             record = {"model": self.model, "text": text}
             path.write_text(json.dumps(record, indent=2), encoding="utf-8")
         return text
 
-    def generate_structured(self, prompt: str, schema: type[T], deadline: float | None = None) -> T:
+    def generate_structured(
+        self,
+        prompt: str,
+        schema: type[T],
+        deadline: float | None = None,
+        image: bytes | None = None,
+    ) -> T:
         """Validate against the schema, re-asking once with the error text."""
         attempts = [prompt]
         while True:
-            text = self.generate(attempts[-1], schema, deadline)
+            text = self.generate(attempts[-1], schema, deadline, image)
             try:
                 return schema.model_validate_json(text)
             except ValidationError as exc:
@@ -89,21 +107,29 @@ class LLMClient:
             if len(attempts) == 2:
                 # Drop the bad responses so a later run asks again.
                 for sent in attempts:
-                    self.cache_path(sent, schema).unlink(missing_ok=True)
+                    self.cache_path(sent, schema, image).unlink(missing_ok=True)
                 raise LLMError(f"invalid output after one re-ask: {error}")
             attempts.append(
                 f"{prompt}\n\nYour last answer was rejected: {error}\nReturn corrected JSON only."
             )
 
-    def _request(self, prompt: str, schema: dict, deadline: float | None) -> str:
+    def _request(
+        self, prompt: str, schema: dict, deadline: float | None, image: bytes | None
+    ) -> str:
+        if image is not None and self.provider != "gemini":
+            raise LLMError(f"{self.provider} has no image input here; use gemini")
         key = os.getenv(KEY_VARS[self.provider])
         if not key:
             raise LLMError(f"{KEY_VARS[self.provider]} is not set (add it to .env)")
         if self.provider == "gemini":
             url = GEMINI_URL.format(model=self.model)
             headers = {"x-goog-api-key": key}
+            parts: list[dict] = [{"text": prompt}]
+            if image is not None:
+                data = base64.b64encode(image).decode()
+                parts.append({"inlineData": {"mimeType": "image/jpeg", "data": data}})
             body = {
-                "contents": [{"parts": [{"text": prompt}]}],
+                "contents": [{"parts": parts}],
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "responseJsonSchema": schema,

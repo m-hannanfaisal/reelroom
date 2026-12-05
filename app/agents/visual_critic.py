@@ -1,0 +1,88 @@
+"""Visual critic node: score each image and regenerate the weak ones."""
+
+import io
+import time
+from pathlib import Path
+
+from PIL import Image
+from pydantic import BaseModel, Field
+
+from app.agents.images import reel_dir, render
+from app.core.llm import LLMClient, LLMError
+from app.core.state import ReelState, Scene
+from app.tools.images import STYLE_PREFIX, ImageBackend, ImageError
+
+PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "critic.md"
+PASS_SCORE = 7
+MAX_IMAGE_RETRIES = 2
+CRITIC_SIDE = 512
+
+
+class Critique(BaseModel):
+    score: int = Field(ge=1, le=10)
+    issues: list[str]
+    better_prompt: str
+
+
+def downscale(path: str | Path) -> bytes:
+    """JPEG with the longest side at most 512 px: fewer vision tokens, same verdict."""
+    with Image.open(path) as image:
+        small = image.convert("RGB")
+    small.thumbnail((CRITIC_SIDE, CRITIC_SIDE))
+    buffer = io.BytesIO()
+    small.save(buffer, "JPEG", quality=85)
+    return buffer.getvalue()
+
+
+def build_prompt(scene: Scene) -> str:
+    return PROMPT_PATH.read_text(encoding="utf-8").format(
+        narration=scene.narration, visual_prompt=scene.visual_prompt, style=STYLE_PREFIX.strip()
+    )
+
+
+def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
+    def visual_critic(state: ReelState) -> dict:
+        deadline = time.monotonic() + state.budget.max_seconds
+        log = list(state.run_log)
+        results = []
+        for item in state.assets["images"]:
+            number = item["scene"]
+            scene = state.script.scenes[number - 1]
+            prompt, path = item["prompt"], item["path"]
+            best = {**item, "score": None, "accepted": False}
+            attempts = 1 + MAX_IMAGE_RETRIES if path else 0
+            for attempt in range(1, attempts + 1):
+                try:
+                    if attempt > 1:
+                        stem = reel_dir(out_dir, state) / f"scene{number}_try{attempt}"
+                        path = str(render(backend, prompt, stem))
+                    verdict = llm.generate_structured(
+                        build_prompt(scene), Critique, deadline, image=downscale(path)
+                    )
+                except (ImageError, LLMError) as exc:
+                    log.append(f"visual_critic: scene {number} try {attempt}: stopped: {exc}")
+                    break
+                issues = "; ".join(verdict.issues) or "none"
+                log.append(
+                    f"visual_critic: scene {number} try {attempt}: score {verdict.score}, "
+                    f"issues: {issues}, file: {path}"
+                )
+                if best["score"] is None or verdict.score > best["score"]:
+                    best.update(prompt=prompt, path=path, score=verdict.score)
+                if verdict.score >= PASS_SCORE:
+                    best["accepted"] = True
+                    break
+                better = verdict.better_prompt.removeprefix(STYLE_PREFIX).strip()
+                if better:
+                    prompt = STYLE_PREFIX + better
+            if not best["accepted"]:
+                kept = f"kept {best['path']} (score {best['score']})" if best["path"] else "no image"
+                log.append(f"visual_critic: WARNING scene {number} not accepted, {kept}")
+            results.append(best)
+        return {
+            "assets": {**state.assets, "images": results},
+            "run_log": log,
+            "status": "illustrated",
+        }
+
+    return visual_critic

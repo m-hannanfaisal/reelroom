@@ -15,6 +15,7 @@ class Scene(BaseModel):
     narration: str = Field(min_length=1)
     on_screen_text: str = Field(min_length=1)
     visual_prompt: str = Field(min_length=1)
+    keywords: list[str] = Field(default_factory=list)  # for stock photo search
     duration_s: float = Field(gt=0)
 
 
