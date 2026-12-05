@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from app.agents.images import reel_dir, render
+from app.agents.images import load_used, reel_dir, render, used_assets
 from app.core.llm import LLMClient, LLMError, RateLimitError
 from app.core.state import ReelState, Scene
 from app.tools.images import STYLE_PREFIX, ImageBackend, ImageError
@@ -22,6 +22,7 @@ class Critique(BaseModel):
     score: int = Field(ge=1, le=10)
     issues: list[str]
     better_prompt: str
+    better_keywords: list[str] = Field(default_factory=list)  # for a stock photo search
 
 
 def downscale(path: str | Path) -> bytes:
@@ -34,9 +35,21 @@ def downscale(path: str | Path) -> bytes:
     return buffer.getvalue()
 
 
-def build_prompt(scene: Scene) -> str:
+def retry_prompt(verdict: Critique, scene: Scene, item: dict, backend: ImageBackend) -> str | None:
+    """The prompt for the next attempt, or None to keep the current one."""
+    if backend.name == "stock":
+        # A search takes a few words, so better_prompt is never used here.
+        words = " ".join(w.strip() for w in verdict.better_keywords if w.strip())
+        if not words and "wanted" not in item:
+            words = " ".join(scene.keywords)
+    else:
+        words = verdict.better_prompt.removeprefix(STYLE_PREFIX).strip()
+    return STYLE_PREFIX + words if words else None
+
+
+def build_prompt(scene: Scene, wanted: str | None = None) -> str:
     return PROMPT_PATH.read_text(encoding="utf-8").format(
-        narration=scene.narration, visual_prompt=scene.visual_prompt, style=STYLE_PREFIX.strip()
+        narration=scene.narration, visual_prompt=wanted or scene.visual_prompt, style=STYLE_PREFIX.strip()
     )
 
 
@@ -46,11 +59,15 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
         log = list(state.run_log)
         results = []
         limited = False  # once rate limited, stop calling for the rest of the run
+        load_used(backend, state)
         for item in state.assets["images"]:
+            if item.get("checked"):  # kept from before a redo
+                results.append(item)
+                continue
             number = item["scene"]
             scene = state.script.scenes[number - 1]
             prompt, path, credit = item["prompt"], item["path"], item.get("credit")
-            best = {**item, "score": None, "accepted": False}
+            best = {**item, "score": None, "accepted": False, "checked": True}
             attempts = 1 + MAX_IMAGE_RETRIES if path and not limited else 0
             for attempt in range(1, attempts + 1):
                 try:
@@ -59,7 +76,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                         path = str(render(backend, prompt, stem))
                         credit = getattr(backend, "credit", None)
                     verdict = llm.generate_structured(
-                        build_prompt(scene), Critique, deadline, image=downscale(path)
+                        build_prompt(scene, item.get("wanted")), Critique, deadline, image=downscale(path)
                     )
                 except (ImageError, LLMError) as exc:
                     log.append(f"visual_critic: scene {number} try {attempt}: stopped: {exc}")
@@ -75,9 +92,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                 if verdict.score >= PASS_SCORE:
                     best["accepted"] = True
                     break
-                better = verdict.better_prompt.removeprefix(STYLE_PREFIX).strip()
-                if better:
-                    prompt = STYLE_PREFIX + better
+                prompt = retry_prompt(verdict, scene, item, backend) or prompt
             if not best["accepted"]:
                 kept = f"kept {best['path']} (score {best['score']})" if best["path"] else "no image"
                 log.append(f"visual_critic: WARNING scene {number} not accepted, {kept}")
@@ -88,7 +103,12 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
             reason = " (rate limited)" if limited else ""
             log.append(f"visual_critic: WARNING {unchecked} of {total} images unchecked{reason}")
         return {
-            "assets": {**state.assets, "images": results, "unchecked": unchecked},
+            "assets": {
+                **state.assets,
+                "images": results,
+                "unchecked": unchecked,
+                **used_assets(backend),
+            },
             "run_log": log,
             "status": "illustrated",
         }

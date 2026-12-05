@@ -27,7 +27,16 @@ Tests and CI use a third, mock image backend.
 
 ## Graph nodes
 
-Order is derived from the guide's Parts; Part 5 finalizes the edges.
+The agent (`app/agents/agent.py`, `python -m app.agent`) runs:
+
+    idea -> scriptwriter -> approve_script -> images -> visual_critic -> voice -> captions
+         -> editor -> final_qa (-> editor, once per run) -> approve_preview -> finish
+
+- Gate 1 reject sends feedback to `scriptwriter`. Gate 2 reject goes to `scriptwriter` or `images`.
+- Budgets per run: steps (node executions), retries (gate rejections), seconds inside nodes.
+  A limit ends the run with status `stopped` and a reason.
+- Runs resume by thread id from the checkpointer (`CHECKPOINTER=sqlite`; Postgres in Part 7).
+- Today `idea` is one LLM call. `trend_scout`, `shot_planner` and `clips` below are not built yet.
 
 1. `trend_scout`: ranks 5 ideas from Reddit, YouTube and Google Trends; skips failed sources
 2. `scriptwriter`: schema-valid script (hook, 4–6 scenes, cta, caption, hashtags), 30–45 s

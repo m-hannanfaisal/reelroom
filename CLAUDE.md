@@ -28,14 +28,19 @@ Check:
     ruff check .
     pytest -q
 
-Run (planned, from Part 2; `--mode` from Part 4):
+Run the pipeline without gates:
 
     python -m app.run --topic "..." --mode demo
+
+Agent with approval gates and resume (`app/agents/agent.py`):
+
+    python -m app.agent --topic "..." --mode demo
+    python -m app.agent --resume THREAD_ID
 
 ## Rules
 
 - Typed state with Pydantic.
-- One LLM client, `app/core/llm.py` (planned). No other code calls a model API.
+- One LLM client, `app/core/llm.py`. No other code calls a model API.
 - Every run has step, retry and time budgets.
 - No keys in the UI, repo or logs.
 - Cache model calls in dev and tests; use mocks in CI.

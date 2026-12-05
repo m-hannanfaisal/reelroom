@@ -55,6 +55,13 @@ class Budget(BaseModel):
     max_seconds: float = 300
 
 
+class Idea(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    angle: str = Field(min_length=1)
+    hook: str = Field(min_length=1)
+
+
 class ReelState(BaseModel):
     topic: str = Field(min_length=1)
     goal: str = ""
@@ -64,3 +71,13 @@ class ReelState(BaseModel):
     budget: Budget = Field(default_factory=Budget)
     run_log: list[str] = Field(default_factory=list)
     status: str = "new"
+    # Used by the agent (app/agents/agent.py)
+    run_id: str = ""
+    mode: str = "demo"
+    image_backend: str = ""
+    idea: Idea | None = None
+    feedback: str = ""  # why the script was sent back
+    steps: int = 0
+    retries: int = 0  # gate rejections
+    seconds: float = 0  # time inside nodes
+    failure: str = ""

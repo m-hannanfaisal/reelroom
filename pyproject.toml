@@ -16,6 +16,7 @@ dependencies = [
     "imageio-ffmpeg",
     "kokoro-onnx",
     "langgraph",
+    "langgraph-checkpoint-sqlite",
     "numpy",
     "pillow",
     "pydantic>=2",

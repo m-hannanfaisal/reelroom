@@ -89,8 +89,9 @@ def make_final_qa(low: float = MIN_SECONDS, high: float = MAX_SECONDS):
         summary = "; ".join(report["problems"]) or "passed"
         entry = f"final_qa: {report['seconds']:.1f} s, {report['lufs']} LUFS: {summary}"
         log = [*state.run_log, entry]
-        if report["fixable"] and "gain_db" not in state.assets:  # one send-back only
+        if report["fixable"] and not state.assets.get("qa_retried"):  # one send-back per run
             assets["gain_db"] = ffmpeg.LOUDNESS - report["lufs"]
+            assets["qa_retried"] = True
             return {"assets": assets, "status": "qa_retry", "run_log": log}
         status = "qa_failed" if report["problems"] else "done"
         return {"assets": assets, "status": status, "run_log": log}
