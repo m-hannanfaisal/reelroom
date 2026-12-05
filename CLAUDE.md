@@ -41,3 +41,4 @@ Run (planned, from Part 2; `--mode` from Part 4):
 - Cache model calls in dev and tests; use mocks in CI.
 - Full mode always falls back to Demo behavior.
 - Keep test and FFmpeg output short (last 100 lines).
+- Never add Co-Authored-By, Claude-Session, or "Generated with Claude Code" lines to commit messages or PRs. Commit only as the configured git user.
