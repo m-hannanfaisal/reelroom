@@ -1,0 +1,4 @@
+{
+  "model": "gemini-3.8-flash",
+  "text": "{\"hook\": \"Stiff after one hour of coding?\", \"scenes\": [{\"narration\": \"Your neck is not meant to hold this all day.\", \"on_screen_text\": \"Neck check\", \"visual_prompt\": \"person at a desk\", \"duration_s\": 5}, {\"narration\": \"Drop one ear toward your shoulder and breathe.\", \"on_screen_text\": \"Side stretch\", \"visual_prompt\": \"neck stretch\", \"duration_s\": 5}, {\"narration\": \"Clasp your hands behind you and open your chest.\", \"on_screen_text\": \"Open up\", \"visual_prompt\": \"chest stretch\", \"duration_s\": 5}, {\"narration\": \"Extend one arm and gently pull the fingers back.\", \"on_screen_text\": \"Wrist reset\", \"visual_prompt\": \"wrist stretch\", \"duration_s\": 5}], \"cta\": \"Save this for your next break.\", \"caption\": \"Three stretches you can do without leaving your chair.\", \"hashtags\": [\"#desk\", \"#stretching\", \"#coding\"]}"
+}
