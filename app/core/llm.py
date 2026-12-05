@@ -26,6 +26,10 @@ class LLMError(Exception):
     pass
 
 
+class RateLimitError(LLMError):
+    """Still HTTP 429 after the retries: more calls now would fail too."""
+
+
 @dataclass
 class Usage:
     api_calls: int = 0  # HTTP requests sent, retries included
@@ -177,7 +181,8 @@ class LLMClient:
                 if deadline is not None and time.monotonic() + delay >= deadline:
                     break
                 self.sleep(delay)
-        raise LLMError(f"{self.provider} request failed after retries: {failure}")
+        error = RateLimitError if failure == "HTTP 429" else LLMError
+        raise error(f"{self.provider} request failed after retries: {failure}")
 
     def _parse(self, data: dict) -> str:
         try:

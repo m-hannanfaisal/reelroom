@@ -58,8 +58,9 @@ def main(argv: list[str] | None = None) -> int:
     if state.assets.get("video"):
         print(f"video: {state.assets['video']}", file=sys.stderr)
     usage = llm.usage
+    unchecked = state.assets.get("unchecked", 0)
     print(
-        f"status={state.status} api_calls={usage.api_calls} cache_hits={usage.cache_hits} "
+        f"status={state.status} unchecked_images={unchecked} api_calls={usage.api_calls} cache_hits={usage.cache_hits} "
         f"tokens_in={usage.input_tokens} tokens_out={usage.output_tokens} "
         f"seconds={time.monotonic() - started:.1f}",
         file=sys.stderr,

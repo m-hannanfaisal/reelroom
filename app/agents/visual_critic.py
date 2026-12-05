@@ -8,7 +8,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from app.agents.images import reel_dir, render
-from app.core.llm import LLMClient, LLMError
+from app.core.llm import LLMClient, LLMError, RateLimitError
 from app.core.state import ReelState, Scene
 from app.tools.images import STYLE_PREFIX, ImageBackend, ImageError
 
@@ -45,12 +45,13 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
         deadline = time.monotonic() + state.budget.max_seconds
         log = list(state.run_log)
         results = []
+        limited = False  # once rate limited, stop calling for the rest of the run
         for item in state.assets["images"]:
             number = item["scene"]
             scene = state.script.scenes[number - 1]
             prompt, path, credit = item["prompt"], item["path"], item.get("credit")
             best = {**item, "score": None, "accepted": False}
-            attempts = 1 + MAX_IMAGE_RETRIES if path else 0
+            attempts = 1 + MAX_IMAGE_RETRIES if path and not limited else 0
             for attempt in range(1, attempts + 1):
                 try:
                     if attempt > 1:
@@ -62,6 +63,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                     )
                 except (ImageError, LLMError) as exc:
                     log.append(f"visual_critic: scene {number} try {attempt}: stopped: {exc}")
+                    limited = isinstance(exc, RateLimitError)
                     break
                 issues = "; ".join(verdict.issues) or "none"
                 log.append(
@@ -80,8 +82,13 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                 kept = f"kept {best['path']} (score {best['score']})" if best["path"] else "no image"
                 log.append(f"visual_critic: WARNING scene {number} not accepted, {kept}")
             results.append(best)
+        unchecked = sum(1 for r in results if r["path"] and r["score"] is None)
+        if unchecked:
+            total = sum(1 for r in results if r["path"])
+            reason = " (rate limited)" if limited else ""
+            log.append(f"visual_critic: WARNING {unchecked} of {total} images unchecked{reason}")
         return {
-            "assets": {**state.assets, "images": results},
+            "assets": {**state.assets, "images": results, "unchecked": unchecked},
             "run_log": log,
             "status": "illustrated",
         }

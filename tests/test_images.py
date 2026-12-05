@@ -161,6 +161,23 @@ def test_kaggle_is_a_stub():
         KaggleBackend().generate("p", (1080, 1920))
 
 
+def test_rate_limit_stops_the_critic_for_the_rest_of_the_run():
+    backend = Recorder()
+    # run() checks that every queued reply is used and no further call is made.
+    state, llm, _ = run(verdict(3), httpx.Response(429), backend=backend)
+    assert llm.usage.api_calls == 3  # script, one verdict, one rate-limited call
+    assert len(backend.prompts) == 5  # 4 first images and 1 retry
+    assert state.assets["unchecked"] == 3  # scene 1 was scored once
+    assert all(item["path"] for item in state.assets["images"])
+    assert any("3 of 4 images unchecked (rate limited)" in line for line in state.run_log)
+
+
+def test_other_critic_errors_do_not_stop_later_scenes():
+    state, _, _ = run(httpx.Response(401), *[verdict(8) for _ in range(3)])
+    assert state.assets["unchecked"] == 1
+    assert [item["accepted"] for item in state.assets["images"]] == [False, True, True, True]
+
+
 def pixabay(searches: list, status: int = 200) -> httpx.MockTransport:
     def handle(request):
         if request.url.host == "pixabay.com":
