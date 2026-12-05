@@ -12,6 +12,8 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.core import cache
+
 DEFAULT_MODELS = {"gemini": "gemini-3.8-flash", "groq": "openai/gpt-oss-120b"}
 KEY_VARS = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"}
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -51,9 +53,9 @@ class LLMClient:
         self.model = model or os.getenv("LLM_MODEL") or DEFAULT_MODELS[self.provider]
         self.timeout = timeout
         self.max_retries = max_retries
-        self.cache_dir = Path(cache_dir or os.getenv("REELROOM_CACHE_DIR") or ".cache/llm")
+        self.cache_dir = Path(cache_dir) if cache_dir else cache.cache_dir()
         if use_cache is None:
-            use_cache = os.getenv("REELROOM_CACHE", "1") != "0"
+            use_cache = cache.cache_enabled()
         self.use_cache = use_cache
         self.transport = transport
         self.sleep = sleep
@@ -65,8 +67,7 @@ class LLMClient:
         parts = [prompt, self.model, schema.model_json_schema()]
         if image is not None:
             parts.append(hashlib.sha256(image).hexdigest())
-        key = json.dumps(parts, sort_keys=True)
-        return self.cache_dir / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+        return cache.cache_file(self.cache_dir, parts)
 
     def generate(
         self,
@@ -77,14 +78,13 @@ class LLMClient:
     ) -> str:
         """Return the model's raw JSON text, from the cache when possible."""
         path = self.cache_path(prompt, schema, image)
-        if self.use_cache and path.exists():
+        record = cache.read(path) if self.use_cache else None
+        if record:
             self.usage.cache_hits += 1
-            return json.loads(path.read_text(encoding="utf-8"))["text"]
+            return record["text"]
         text = self._request(prompt, schema.model_json_schema(), deadline, image)
         if self.use_cache:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            record = {"model": self.model, "text": text}
-            path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+            cache.write(path, {"model": self.model, "text": text})
         return text
 
     def generate_structured(

@@ -41,13 +41,14 @@ def make_images(backend: ImageBackend, out_dir: Path):
         results = []
         for number, scene in enumerate(state.script.scenes, 1):
             prompt = first_prompt(scene, backend)
-            path = None
+            path = credit = None
             try:
                 stem = reel_dir(out_dir, state) / f"scene{number}_try1"
                 path = str(render(backend, prompt, stem))
+                credit = getattr(backend, "credit", None)  # only stock photos have one
             except ImageError as exc:
                 log.append(f"images: scene {number}: {exc}")
-            results.append({"scene": number, "prompt": prompt, "path": path})
+            results.append({"scene": number, "prompt": prompt, "path": path, "credit": credit})
         return {"assets": {**state.assets, "images": results}, "run_log": log}
 
     return images

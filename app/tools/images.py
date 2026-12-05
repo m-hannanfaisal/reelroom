@@ -7,9 +7,12 @@ from typing import Protocol
 import httpx
 from PIL import Image
 
+from app.core import cache
+
 STYLE_PREFIX = "Cinematic photo, soft natural light, rich color, shallow depth of field. "
 REEL_SIZE = (1080, 1920)
-PEXELS_URL = "https://api.pexels.com/v1/search"
+PIXABAY_URL = "https://pixabay.com/api/"
+SEARCH_TTL = 24 * 60 * 60  # Pixabay asks for search results to be cached this long
 MAX_QUERY = 100
 
 
@@ -36,8 +39,11 @@ class MockBackend:
         return buffer.getvalue()
 
 
-class StockBackend:
-    """Pexels portrait search. The photo keeps its own size; the editor crops it."""
+class PixabayBackend:
+    """Pixabay photo search. The photo keeps its own size; the editor crops it.
+
+    The caller saves the bytes locally: Pixabay does not allow hotlinking.
+    """
 
     name = "stock"
 
@@ -45,28 +51,60 @@ class StockBackend:
         self.timeout = timeout
         self.transport = transport
         self.used: set[int] = set()  # so a retry or a later scene gets a different photo
+        self.credit: dict | None = None  # of the last photo returned
 
     def generate(self, prompt: str, size: tuple[int, int]) -> bytes:
-        key = os.getenv("PEXELS_API_KEY")
+        self.credit = None
+        key = os.getenv("PIXABAY_API_KEY", "").strip()
         if not key:
-            raise ImageError("PEXELS_API_KEY is not set (add it to .env)")
+            raise ImageError("PIXABAY_API_KEY is not set (add it to .env)")
         # A style sentence ruins a stock search, so search for the subject only.
         query = prompt.removeprefix(STYLE_PREFIX).strip()[:MAX_QUERY]
-        params = {"query": query, "orientation": "portrait", "per_page": 15}
+        # Errors name only the exception type: the request URL holds the key.
         try:
             with httpx.Client(transport=self.transport, timeout=self.timeout) as client:
-                found = client.get(PEXELS_URL, params=params, headers={"Authorization": key})
-                found.raise_for_status()
-                photo = next((p for p in found.json()["photos"] if p["id"] not in self.used), None)
+                hits = self._search(client, key, query)
+                photo = next((hit for hit in hits if hit["id"] not in self.used), None)
                 if photo is None:
                     raise ImageError(f"no unused stock photo for {query!r}")
-                # No auth header here: the image host does not need the key.
-                image = client.get(photo["src"]["large2x"])
+                image = client.get(photo["largeImageURL"])
                 image.raise_for_status()
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            raise ImageError(f"stock search failed: {type(exc).__name__}") from exc
+            credit = {"source": "Pixabay", "author": photo["user"], "page_url": photo["pageURL"]}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise ImageError(f"stock search failed: {type(exc).__name__}") from None
         self.used.add(photo["id"])
+        self.credit = credit
         return image.content
+
+    def _search(self, client: httpx.Client, key: str, query: str) -> list[dict]:
+        params = {
+            "q": query,
+            "image_type": "photo",
+            "orientation": "vertical",
+            "safesearch": "true",
+            "per_page": 15,
+        }
+        path = cache.cache_file(cache.cache_dir(), [PIXABAY_URL, params])  # never the key
+        record = cache.read(path, SEARCH_TTL) if cache.cache_enabled() else None
+        if record:
+            return record["hits"]
+        response = client.get(PIXABAY_URL, params={"key": key, **params})
+        response.raise_for_status()
+        hits = response.json()["hits"]
+        if cache.cache_enabled():
+            cache.write(path, {"hits": hits})
+        return hits
+
+
+STOCK_PROVIDERS = {"pixabay": PixabayBackend}
+
+
+def make_stock_backend() -> ImageBackend:
+    """The stock backend named by STOCK_PROVIDER."""
+    provider = (os.getenv("STOCK_PROVIDER") or "pixabay").strip().lower()
+    if provider not in STOCK_PROVIDERS:
+        raise ImageError(f"unknown STOCK_PROVIDER {provider!r}; use pixabay")
+    return STOCK_PROVIDERS[provider]()
 
 
 class KaggleBackend:
@@ -78,4 +116,4 @@ class KaggleBackend:
         raise NotImplementedError("the Kaggle image worker is not built yet (Part 6)")
 
 
-BACKENDS = {backend.name: backend for backend in (MockBackend, StockBackend, KaggleBackend)}
+BACKENDS = {"mock": MockBackend, "stock": make_stock_backend, "kaggle": KaggleBackend}

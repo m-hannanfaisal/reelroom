@@ -12,7 +12,7 @@ TODO. See [docs/SPEC.md](docs/SPEC.md).
     .venv\Scripts\Activate.ps1
     pip install -e ".[dev]"
 
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY` and `PEXELS_API_KEY`.
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY` and `PIXABAY_API_KEY`.
 
 Put `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the
 [kokoro-onnx model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
@@ -47,4 +47,5 @@ TODO
 | FFmpeg build from imageio-ffmpeg (with x264) | GPL |
 | Music | see [assets/music/LICENSES.md](assets/music/LICENSES.md) |
 
-Stock photos come from Pexels under the [Pexels license](https://www.pexels.com/license/).
+Stock photos come from Pixabay under the
+[Pixabay Content License](https://pixabay.com/service/license-summary/).

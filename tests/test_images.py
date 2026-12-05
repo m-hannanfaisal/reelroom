@@ -1,6 +1,8 @@
 import base64
 import io
 import json
+import os
+import time
 
 import httpx
 import pytest
@@ -10,7 +12,14 @@ from app.agents.graph import run_pipeline
 from app.agents.visual_critic import downscale
 from app.core.llm import LLMClient
 from app.core.state import ReelState
-from app.tools.images import STYLE_PREFIX, ImageError, KaggleBackend, MockBackend, StockBackend
+from app.tools.images import (
+    STYLE_PREFIX,
+    ImageError,
+    KaggleBackend,
+    MockBackend,
+    PixabayBackend,
+    make_stock_backend,
+)
 
 SCRIPT = {
     "hook": "h",
@@ -29,8 +38,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("REELROOM_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("PEXELS_API_KEY", "pexels-key")
-    for name in ("LLM_PROVIDER", "LLM_MODEL", "REELROOM_CACHE"):
+    monkeypatch.setenv("PIXABAY_API_KEY", "pixabay-key")
+    for name in ("LLM_PROVIDER", "LLM_MODEL", "REELROOM_CACHE", "STOCK_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
 
     def no_network(self, request):
@@ -152,25 +161,86 @@ def test_kaggle_is_a_stub():
         KaggleBackend().generate("p", (1080, 1920))
 
 
-def test_stock_searches_subject_and_skips_used_photos():
+def pixabay(searches: list, status: int = 200) -> httpx.MockTransport:
     def handle(request):
-        if request.url.host == "api.pexels.com":
-            assert request.url.params["query"] == "desk stretch"
-            assert request.headers["authorization"] == "pexels-key"
-            photos = [{"id": i, "src": {"large2x": f"https://img.test/{i}"}} for i in (1, 2)]
-            return httpx.Response(200, json={"photos": photos})
-        assert "authorization" not in request.headers
-        return httpx.Response(200, content=request.url.path.encode())
+        if request.url.host == "pixabay.com":
+            searches.append(dict(request.url.params))
+            hits = [
+                {
+                    "id": i,
+                    "largeImageURL": f"https://img.test/{i}.png",
+                    "pageURL": f"https://pixabay.com/photos/{i}/",
+                    "user": f"author{i}",
+                }
+                for i in range(1, 10)
+            ]
+            return httpx.Response(status, json={"hits": hits})
+        assert "key" not in request.url.params
+        buffer = io.BytesIO()
+        Image.new("RGB", (8, 16), (int(request.url.path[1]), 0, 0)).save(buffer, "PNG")
+        return httpx.Response(200, content=buffer.getvalue())
 
-    stock = StockBackend(transport=httpx.MockTransport(handle))
-    prompt = STYLE_PREFIX + "desk stretch"
-    assert stock.generate(prompt, (1080, 1920)) == b"/1"
-    assert stock.generate(prompt, (1080, 1920)) == b"/2"
-    with pytest.raises(ImageError, match="no unused"):
-        stock.generate(prompt, (1080, 1920))
+    return httpx.MockTransport(handle)
+
+
+def test_pixabay_search_parameters_credit_and_used_photos():
+    searches = []
+    stock = PixabayBackend(transport=pixabay(searches))
+    first = stock.generate(STYLE_PREFIX + "desk stretch", (1080, 1920))
+    assert searches == [
+        {
+            "key": "pixabay-key",
+            "q": "desk stretch",
+            "image_type": "photo",
+            "orientation": "vertical",
+            "safesearch": "true",
+            "per_page": "15",
+        }
+    ]
+    assert stock.credit == {
+        "source": "Pixabay",
+        "author": "author1",
+        "page_url": "https://pixabay.com/photos/1/",
+    }
+    assert stock.generate(STYLE_PREFIX + "desk stretch", (1080, 1920)) != first
+    assert stock.credit["author"] == "author2"
+    assert len(searches) == 1  # the second search came from the cache
+
+
+def test_pixabay_search_cache_lasts_24_hours(tmp_path):
+    searches = []
+    PixabayBackend(transport=pixabay(searches)).generate("desk", (1, 1))
+    (record,) = (tmp_path / "cache").glob("*.json")
+    assert "pixabay-key" not in record.read_text(encoding="utf-8")
+    for hours, expected in ((23, 1), (25, 2)):
+        then = time.time() - hours * 3600
+        os.utime(record, (then, then))
+        PixabayBackend(transport=pixabay(searches)).generate("desk", (1, 1))
+        assert len(searches) == expected
+
+
+def test_pixabay_error_does_not_leak_the_key():
+    with pytest.raises(ImageError) as error:
+        PixabayBackend(transport=pixabay([], status=400)).generate("desk", (1, 1))
+    assert "pixabay-key" not in str(error.value) and error.value.__cause__ is None
+
+
+def test_photo_is_saved_locally_with_its_credit():
+    stock = PixabayBackend(transport=pixabay([]))
+    state, _, _ = run(verdict(4), *[verdict(8) for _ in range(4)], backend=stock)
+    first = state.assets["images"][0]
+    assert first["path"].endswith("scene1_try2.png") and os.path.exists(first["path"])
+    assert first["credit"]["author"] == "author5"  # the retry's photo, not the first one
+
+
+def test_stock_provider_setting(monkeypatch):
+    assert isinstance(make_stock_backend(), PixabayBackend)
+    monkeypatch.setenv("STOCK_PROVIDER", "other")
+    with pytest.raises(ImageError, match="STOCK_PROVIDER"):
+        make_stock_backend()
 
 
 def test_stock_without_key(monkeypatch):
-    monkeypatch.delenv("PEXELS_API_KEY")
-    with pytest.raises(ImageError, match="PEXELS_API_KEY"):
-        StockBackend().generate("p", (1080, 1920))
+    monkeypatch.delenv("PIXABAY_API_KEY")
+    with pytest.raises(ImageError, match="PIXABAY_API_KEY"):
+        PixabayBackend().generate("p", (1080, 1920))

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from app.agents.graph import VideoTools, run_pipeline
 from app.core.llm import LLMClient, LLMError
 from app.core.state import Budget, ReelState
-from app.tools.images import BACKENDS
+from app.tools.images import BACKENDS, ImageError
 from app.tools.transcribe import WhisperTranscriber
 from app.tools.tts import KokoroTTS
 
@@ -39,7 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     name = args.images or ("stock" if args.mode else "none")
     if args.mode and name == "none":
         parser.error("--mode needs images")
-    images = None if name == "none" else BACKENDS[name]()
+    try:
+        images = None if name == "none" else BACKENDS[name]()
+    except ImageError as exc:  # a bad STOCK_PROVIDER
+        print(exc, file=sys.stderr)
+        return 1
     video = VideoTools(KokoroTTS(), WhisperTranscriber()) if args.mode else None
     state = ReelState(topic=args.topic.strip(), goal=args.goal, budget=budget)
     state = run_pipeline(state, llm, images, video=video)
@@ -49,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         print(line, file=sys.stderr)
     for item in state.assets.get("images", []):
         print(f"scene {item['scene']}: {item['path']} score={item['score']}", file=sys.stderr)
+        if credit := item.get("credit"):
+            print(f"  photo by {credit['author']}: {credit['page_url']}", file=sys.stderr)
     if state.assets.get("video"):
         print(f"video: {state.assets['video']}", file=sys.stderr)
     usage = llm.usage

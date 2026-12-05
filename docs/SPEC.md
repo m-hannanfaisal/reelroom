@@ -9,7 +9,7 @@ A person approves the script and the final cut. Free tools only.
 | | Demo | Full |
 |---|---|---|
 | GPU | none | Kaggle GPU worker |
-| Images | stock photos (Pexels or Pixabay) | FLUX.1 schnell or SDXL-Turbo |
+| Images | stock photos (Pixabay) | FLUX.1 schnell or SDXL-Turbo |
 | Motion | pan and zoom on stills | up to 3 AI clips (3–5 s), pan and zoom for the rest |
 
 Tests and CI use a third, mock image backend.

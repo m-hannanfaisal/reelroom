@@ -48,7 +48,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
         for item in state.assets["images"]:
             number = item["scene"]
             scene = state.script.scenes[number - 1]
-            prompt, path = item["prompt"], item["path"]
+            prompt, path, credit = item["prompt"], item["path"], item.get("credit")
             best = {**item, "score": None, "accepted": False}
             attempts = 1 + MAX_IMAGE_RETRIES if path else 0
             for attempt in range(1, attempts + 1):
@@ -56,6 +56,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                     if attempt > 1:
                         stem = reel_dir(out_dir, state) / f"scene{number}_try{attempt}"
                         path = str(render(backend, prompt, stem))
+                        credit = getattr(backend, "credit", None)
                     verdict = llm.generate_structured(
                         build_prompt(scene), Critique, deadline, image=downscale(path)
                     )
@@ -68,7 +69,7 @@ def make_visual_critic(llm: LLMClient, backend: ImageBackend, out_dir: Path):
                     f"issues: {issues}, file: {path}"
                 )
                 if best["score"] is None or verdict.score > best["score"]:
-                    best.update(prompt=prompt, path=path, score=verdict.score)
+                    best.update(prompt=prompt, path=path, credit=credit, score=verdict.score)
                 if verdict.score >= PASS_SCORE:
                     best["accepted"] = True
                     break
