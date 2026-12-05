@@ -11,8 +11,12 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi",
     "gradio",
+    "faster-whisper",
     "httpx",
+    "imageio-ffmpeg",
+    "kokoro-onnx",
     "langgraph",
+    "numpy",
     "pillow",
     "pydantic>=2",
     "python-dotenv",
