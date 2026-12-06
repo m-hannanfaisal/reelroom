@@ -9,12 +9,20 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langgraph.types import Command
 
-from app.agents.agent import AGENT_BUDGET, agent_nodes, build_agent, run_config
+from app.agents.agent import (
+    agent_nodes,
+    budget_for,
+    build_agent,
+    gpu_seconds,
+    run_config,
+    scene_report,
+)
 from app.agents.graph import VideoTools
 from app.core.checkpoint import CheckpointError, open_checkpointer
 from app.core.llm import LLMClient, LLMError
 from app.core.state import Budget, ReelState
-from app.tools.images import BACKENDS, ImageError
+from app.tools.clips import make_nodes_backends
+from app.tools.images import ImageError
 from app.tools.transcribe import WhisperTranscriber
 from app.tools.tts import KokoroTTS
 
@@ -57,6 +65,15 @@ def report(state: ReelState, llm: LLMClient) -> None:
     for key in ("video", "post"):
         if state.assets.get(key):
             print(f"{key}: {state.assets[key]}", file=sys.stderr)
+    if state.mode == "full":
+        for row in scene_report(state):
+            note = "; ".join(n for n in (row["image_note"], row["motion_note"]) if n)
+            print(
+                f"scene {row['scene']}: image {row['image_source']}, motion {row['motion']}"
+                + (f" ({note})" if note else ""),
+                file=sys.stderr,
+            )
+        print(f"gpu seconds: {gpu_seconds(state)}", file=sys.stderr)
     if state.failure:
         print(f"reason: {state.failure}", file=sys.stderr)
     usage = llm.usage
@@ -75,11 +92,11 @@ def main(argv: list[str] | None = None, make_nodes=agent_nodes) -> int:
     start.add_argument("--topic")
     start.add_argument("--resume", metavar="THREAD_ID")
     parser.add_argument("--goal", default="")
-    parser.add_argument("--mode", choices=["demo"], default="demo")
+    parser.add_argument("--mode", choices=["demo", "full"], default="demo")
     parser.add_argument("--images", choices=["stock", "mock"], default="stock")
-    parser.add_argument("--max-steps", type=int, default=AGENT_BUDGET.max_steps)
-    parser.add_argument("--max-retries", type=int, default=AGENT_BUDGET.max_retries)
-    parser.add_argument("--max-seconds", type=float, default=AGENT_BUDGET.max_seconds)
+    parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument("--max-retries", type=int, default=None)
+    parser.add_argument("--max-seconds", type=float, default=None)  # full mode: 3600, demo: 900
     args = parser.parse_args(argv)
     if args.topic is not None and not args.topic.strip():
         parser.error("--topic must not be empty")
@@ -103,12 +120,13 @@ def main(argv: list[str] | None = None, make_nodes=agent_nodes) -> int:
                 budget, backend = first.budget, first.image_backend
                 payload = None
             else:
+                base = budget_for(args.mode)
                 budget = Budget(
-                    max_steps=args.max_steps,
-                    max_retries=args.max_retries,
-                    max_seconds=args.max_seconds,
+                    max_steps=args.max_steps or base.max_steps,
+                    max_retries=base.max_retries if args.max_retries is None else args.max_retries,
+                    max_seconds=args.max_seconds or base.max_seconds,
                 )
-                backend = args.images
+                backend = "kaggle" if args.mode == "full" else args.images
                 payload = ReelState(
                     topic=args.topic.strip(),
                     goal=args.goal,
@@ -119,7 +137,8 @@ def main(argv: list[str] | None = None, make_nodes=agent_nodes) -> int:
                 )
             llm = LLMClient()
             video = VideoTools(KokoroTTS(), WhisperTranscriber())
-            nodes = make_nodes(llm, BACKENDS[backend](), video, Path("outputs"))
+            images, clips = make_nodes_backends(backend, thread_id)
+            nodes = make_nodes(llm, images, video, Path("outputs"), clips)
             graph = build_agent(nodes, saver)
             config = run_config(thread_id, budget.max_steps)
             print(f"thread id: {thread_id}", file=sys.stderr)

@@ -48,7 +48,7 @@ def settings(tmp_path):
 def make_factory(settings, crash_in=None, video_outside=None):
     """Real nodes, except the editor and QA write a fake file instead of running FFmpeg."""
 
-    def factory(backend):
+    def factory(backend, run_id=None):
         from app.core.llm import LLMClient
 
         video = VideoTools(FakeTTS(), NumpyWhisper())
@@ -125,7 +125,7 @@ def test_errors(client):
     assert client.post("/runs/abc123/approve").status_code == 404
     assert client.post("/runs", json={"topic": ""}).status_code == 422
     assert client.post("/runs", json={"topic": "x" * 201}).status_code == 422
-    assert client.post("/runs", json={"topic": "t", "mode": "full"}).status_code == 422
+    assert client.post("/runs", json={"topic": "t", "mode": "wild"}).status_code == 422
     tid = start(client)
     assert client.get(f"/runs/{tid}/video").status_code == 404  # no video yet
     assert client.post(f"/runs/{tid}/reject", json={"feedback": ""}).status_code == 422

@@ -25,7 +25,7 @@ log = logging.getLogger("reelroom")
 class StartBody(BaseModel):
     topic: str = Field(min_length=1)
     goal: str = Field(default="", max_length=500)
-    mode: Literal["demo"] = "demo"  # full mode arrives with the GPU worker
+    mode: Literal["demo", "full"] = "demo"
 
 
 class RejectBody(BaseModel):
@@ -39,7 +39,7 @@ def manager_of(request: Request) -> RunManager:
 
 def create_app(
     settings: Settings | None = None,
-    nodes_factory: Callable[[str], dict] | None = None,
+    nodes_factory: Callable[[str, str], dict] | None = None,
     saver=None,
 ) -> FastAPI:
     settings = settings or Settings()
@@ -69,7 +69,7 @@ def create_app(
 
     @app.post("/runs", status_code=202)
     def start_run(body: StartBody, background: BackgroundTasks, request: Request):
-        thread_id, job = manager_of(request).start(body.topic, body.goal)
+        thread_id, job = manager_of(request).start(body.topic, body.goal, body.mode)
         background.add_task(job)
         return {"thread_id": thread_id}
 

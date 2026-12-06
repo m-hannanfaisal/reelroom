@@ -54,6 +54,14 @@ def summary_text(view: dict) -> str:
         f"- Seconds working: {s['seconds']} of {s['max_seconds']:g}",
         f"- Images from: {s['image_backend'] or 'not chosen yet'}",
     ]
+    if view.get("mode") == "full":
+        lines.append(f"- GPU seconds used: {s['gpu_seconds']}")
+        for row in view["scenes"]:
+            note = escape("; ".join(n for n in (row["image_note"], row["motion_note"]) if n))
+            lines.append(
+                f"  - Scene {row['scene']}: image from {row['image_source']}, "
+                f"motion {row['motion']}" + (f" ({note})" if note else "")
+            )
     if s["unchecked_images"]:
         lines.append(f"- Images not checked by the critic: {s['unchecked_images']}")
     if view["qa_problems"]:
@@ -110,9 +118,9 @@ def build_ui(get_manager: Callable[[], RunManager]) -> gr.Blocks:
             return tuple(result)
         return watch(thread_id, last_video)
 
-    def start(topic: str, goal: str, last_video):
+    def start(topic: str, goal: str, mode: str, last_video):
         try:
-            thread_id, job = get_manager().start(topic, goal)
+            thread_id, job = get_manager().start(topic, goal, "full" if mode == "Full" else "demo")
         except RunError as exc:
             return render_error(exc.message)
         RunManager.launch(job)
@@ -123,10 +131,12 @@ def build_ui(get_manager: Callable[[], RunManager]) -> gr.Blocks:
                 gr.update(visible=False), None)  # fmt: skip
 
     with gr.Blocks(title="ReelRoom") as ui:
-        gr.Markdown("# ReelRoom\nA topic in, a vertical reel out. Demo mode: stock photos, no GPU.")
+        gr.Markdown("# ReelRoom\nA topic in, a vertical reel out. Demo: stock photos, no GPU. "
+            "Full: AI images and up to 3 AI clips when the GPU worker is on, stock and pan/zoom otherwise.")
         with gr.Row():
             topic = gr.Textbox(label="Topic", placeholder="3 desk stretches for programmers")
             goal = gr.Textbox(label="Goal (optional)", placeholder="grow an audience")
+        mode = gr.Radio(["Demo", "Full"], value="Demo", label="Mode")
         with gr.Row():
             start_button = gr.Button("Start", variant="primary")
             run_id = gr.Textbox(label="Run ID (paste one to reopen a run)", interactive=True)
@@ -163,7 +173,7 @@ def build_ui(get_manager: Callable[[], RunManager]) -> gr.Blocks:
                   resume_button, last_video]  # fmt: skip
         watch_inputs = [run_id, last_video]
 
-        start_button.click(start, [topic, goal, last_video], panels)
+        start_button.click(start, [topic, goal, mode, last_video], panels)
         load_button.click(watch, watch_inputs, panels)
         timer.tick(watch, watch_inputs, panels)
         resume_button.click(

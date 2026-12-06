@@ -10,17 +10,20 @@ from langgraph.types import Command
 
 from app.agents.agent import (
     AGENT_BUDGET,
+    FULL_BUDGET,
     NODE_NAMES,
     REVISE_TARGETS,
     agent_nodes,
     build_agent,
+    gpu_seconds,
     run_config,
+    scene_report,
 )
 from app.agents.graph import VideoTools
 from app.api.settings import Settings
 from app.core.llm import LLMClient
 from app.core.state import ReelState
-from app.tools.images import BACKENDS
+from app.tools.clips import make_nodes_backends
 from app.tools.transcribe import WhisperTranscriber
 from app.tools.tts import KokoroTTS
 
@@ -34,15 +37,20 @@ class RunError(Exception):
         self.code, self.message = code, message
 
 
-def default_nodes_factory(settings: Settings) -> Callable[[str], dict]:
+def default_nodes_factory(settings: Settings) -> Callable[[str, str], dict]:
     """Nodes for one run. The models are shared, so they load once for the whole server."""
     llm = LLMClient()
     video = VideoTools(KokoroTTS(), WhisperTranscriber())
-    return lambda backend: agent_nodes(llm, BACKENDS[backend](), video, settings.outputs_dir)
+
+    def factory(backend: str, run_id: str) -> dict:
+        images, clips = make_nodes_backends(backend, run_id)
+        return agent_nodes(llm, images, video, settings.outputs_dir, clips)
+
+    return factory
 
 
 class RunManager:
-    def __init__(self, settings: Settings, saver, nodes_factory: Callable[[str], dict]):
+    def __init__(self, settings: Settings, saver, nodes_factory: Callable[[str, str], dict]):
         self.settings, self.saver, self.nodes_factory = settings, saver, nodes_factory
         self.active: set[str] = set()
         self.errors: dict[str, str] = {}
@@ -91,6 +99,8 @@ class RunManager:
         failure = state.failure or self.errors.get(thread_id, "")
         credits = [i["credit"] for i in state.assets.get("images", []) if i.get("credit")]
         return {
+            "mode": state.mode,
+            "scenes": scene_report(state),
             "thread_id": thread_id,
             "state": name,
             "status": state.status,
@@ -109,6 +119,7 @@ class RunManager:
                 "retries": state.retries,
                 "seconds": round(state.seconds, 1),
                 "image_backend": state.image_backend,
+                "gpu_seconds": gpu_seconds(state),
                 "unchecked_images": state.assets.get("unchecked", 0),
                 "max_steps": state.budget.max_steps,
                 "max_retries": state.budget.max_retries,
@@ -124,7 +135,7 @@ class RunManager:
         def job() -> None:
             try:
                 with self._one_run_at_a_time:
-                    nodes = self.nodes_factory(self._backend_of(thread_id, payload))
+                    nodes = self.nodes_factory(self._backend_of(thread_id, payload), thread_id)
                     graph = build_agent(nodes, self.saver)
                     graph.invoke(payload, run_config(thread_id, max_steps))
             except Exception as exc:  # the run is reported as failed; the details stay in the log
@@ -148,25 +159,30 @@ class RunManager:
             self.active.add(thread_id)
             self.errors.pop(thread_id, None)
 
-    def start(self, topic: str, goal: str = "") -> tuple[str, Callable[[], None]]:
+    def start(
+        self, topic: str, goal: str = "", mode: str = "demo"
+    ) -> tuple[str, Callable[[], None]]:
         topic = topic.strip()
         if not topic:
             raise RunError(422, "the topic is empty")
         if len(topic) > self.settings.max_topic_chars:
             raise RunError(422, f"the topic is longer than {self.settings.max_topic_chars} characters")
+        if mode not in ("demo", "full"):
+            raise RunError(422, "mode must be demo or full")
         if self.settings.image_backend not in ("stock", "mock"):
             raise RunError(500, "the server's image backend setting is not valid")
+        budget = FULL_BUDGET if mode == "full" else AGENT_BUDGET
         thread_id = uuid.uuid4().hex[:12]
         state = ReelState(
             topic=topic,
             goal=goal.strip(),
-            budget=AGENT_BUDGET,
+            budget=budget,
             run_id=thread_id,
-            mode="demo",
-            image_backend=self.settings.image_backend,
+            mode=mode,
+            image_backend="kaggle" if mode == "full" else self.settings.image_backend,
         )
         self._claim(thread_id)
-        return thread_id, self._job(thread_id, state, AGENT_BUDGET.max_steps)
+        return thread_id, self._job(thread_id, state, budget.max_steps)
 
     def _answer(self, thread_id: str, answer: dict, need_gate: bool = True):
         snapshot = self._snapshot(thread_id)
