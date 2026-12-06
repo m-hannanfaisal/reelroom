@@ -16,6 +16,7 @@ class Scene(BaseModel):
     on_screen_text: str = Field(min_length=1)
     visual_prompt: str = Field(min_length=1)
     keywords: list[str] = Field(default_factory=list)  # for stock photo search
+    motion: str = ""  # one sentence for an AI clip: who moves how, camera, lighting
     duration_s: float = Field(gt=0)
 
 

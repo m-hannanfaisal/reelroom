@@ -10,6 +10,7 @@ Return one JSON object with:
   - on_screen_text: a few words shown on screen
   - visual_prompt: a concrete description of one vertical image, with no text in it
   - keywords: 2 to 4 plain words for finding a matching stock photo
+  - motion: one sentence describing a short video clip of this scene: who moves how, how the camera moves, and the lighting
   - duration_s: seconds, matched to the narration at about 2.5 words per second
 - cta: one closing call to action
 - caption: the post caption
