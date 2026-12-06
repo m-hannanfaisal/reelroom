@@ -1,6 +1,7 @@
 """Agent tests. Model answers come only from a seeded disk cache: there is no API key."""
 
 import httpx
+import numpy as np
 import pytest
 from test_video import SCRIPT, FakeTTS, FakeWhisper
 
@@ -57,6 +58,15 @@ def seed_critic(tmp_path, score=8, wanted=None):
         seed(build_prompt(scene, wanted), verdict, downscale(picture))
 
 
+class NumpyWhisper(FakeWhisper):
+    """Like the real model, which reports timestamps as numpy numbers."""
+
+    def words(self, path):
+        return [
+            type(w)(w.text, np.float64(w.start), np.float64(w.end)) for w in super().words(path)
+        ]
+
+
 class Harness:
     """The real graph, with the slow video nodes replaced by quick fakes."""
 
@@ -70,7 +80,7 @@ class Harness:
 
     def nodes(self):
         llm = LLMClient()
-        video = VideoTools(FakeTTS(), FakeWhisper())
+        video = VideoTools(FakeTTS(), NumpyWhisper())
         nodes = agent_nodes(llm, MockBackend(), video, self.out)
 
         def editor(state):

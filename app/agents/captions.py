@@ -20,7 +20,9 @@ def make_captions(transcriber, out_dir: Path):
         rows = events(words, sum(audio["slots"]))
         path = reel_dir(out_dir, state) / "captions.ass"
         path.write_text(to_ass(rows), encoding="utf-8")
-        result = {"path": str(path), "times": [[start, end] for start, end, _ in rows]}
+        # Plain floats only: the checkpoint cannot store numpy numbers.
+        times = [[float(start), float(end)] for start, end, _ in rows]
+        result = {"path": str(path), "times": times}
         return {
             "assets": {**state.assets, "captions": result},
             "status": "captioned",

@@ -52,7 +52,7 @@ class WhisperTranscriber:
                 read_wav(path), language="en", word_timestamps=True
             )
             return [
-                Word(w.word.strip(), w.start, w.end)
+                Word(w.word.strip(), float(w.start), float(w.end))
                 for segment in segments
                 for w in segment.words
                 if w.word.strip()

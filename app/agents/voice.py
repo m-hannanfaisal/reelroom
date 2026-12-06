@@ -32,7 +32,7 @@ def make_voice(tts, out_dir: Path):
                 wavs.append(str(path))
                 # Whole video frames, so the picture and the sound cannot drift apart.
                 slot = int(np.ceil((len(samples) / rate + PAUSE) * FPS)) / FPS
-                slots.append(slot)
+                slots.append(float(slot))
                 silence = np.zeros(round(slot * rate) - len(samples), dtype=np.float32)
                 track += [samples, silence]
         except TTSError as exc:
