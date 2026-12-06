@@ -13,9 +13,20 @@ Set up Full mode: run `supabase/migrations/001_jobs.sql` in the Supabase SQL edi
 `SUPABASE_SECRET_KEY` on the app, and start the worker as described in [worker/README.md](worker/README.md).
 Then use `python -m app.agent --topic "..." --mode full`, or pick Full in the web UI.
 
-Model licenses: SDXL-Turbo is under a non-commercial research license (commercial use needs a Stability
-membership); LTX-Video has its own license. Check both before publishing reels. Music licenses are in
-`assets/music/LICENSES.md`.
+### Model licenses
+
+- **SDXL-Turbo** is under Stability AI's Community License (see stability.ai/license). It allows research,
+  non-commercial and commercial use for individuals and organizations with under $1M annual revenue;
+  commercial users must register with Stability AI (free under $1M). Fine for a portfolio demo. Register
+  before selling reels to clients.
+- **LTX-Video** (`Lightricks/LTX-Video`): the license depends on the model version. The original 0.9
+  release used a RAIL-M license (commercial use allowed, with use restrictions). Newer versions use an
+  Open Weights License: organizations with annual revenue of $10M or more need a paid commercial license.
+  The worker downloads whatever the repo currently serves, so open the license file in the
+  Lightricks/LTX-Video repo on Hugging Face, check the version, and record it here:
+  **LTX-Video version and license: _not checked yet_.**
+
+Music licenses are in `assets/music/LICENSES.md`.
 
 More in [docs/SPEC.md](docs/SPEC.md).
 

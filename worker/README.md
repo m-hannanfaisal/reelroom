@@ -9,9 +9,10 @@ photos and pan/zoom, with the reason shown in the run summary.
 1. In Supabase, open the SQL editor and run `supabase/migrations/001_jobs.sql`.
 2. In the app's environment (`.env` locally, Space secrets on Hugging Face) set `SUPABASE_URL` and
    `SUPABASE_SECRET_KEY` (the **secret** server key, not the publishable one).
-3. Accept the licenses on Hugging Face for the models: SDXL-Turbo (stabilityai/sdxl-turbo, a
-   non-commercial research license unless you hold a membership) and LTX-Video
-   (Lightricks/LTX-Video, its own license). Check both before publishing reels.
+3. Accept the licenses on Hugging Face for the models: SDXL-Turbo (stabilityai/sdxl-turbo, Stability
+   Community License, free under $1M revenue but commercial users must register with Stability AI) and
+   LTX-Video (Lightricks/LTX-Video; the license depends on the version, so read the license file in the
+   repo). The main README's "Model licenses" section has the details.
    Create a read token at https://huggingface.co/settings/tokens.
 
 ## Each session
