@@ -20,6 +20,39 @@ in `.cache/models/`. The Whisper model downloads on first use. FFmpeg comes with
 
     python -m app.run --topic "3 desk stretches for programmers" --mode demo
 
+## Web app and API
+
+    uvicorn app.api.main:app --port 7860
+
+Open http://localhost:7860 for the UI. The API: `POST /runs`, `GET /runs/{id}`,
+`POST /runs/{id}/approve`, `POST /runs/{id}/reject`, `POST /runs/{id}/resume`,
+`GET /runs/{id}/video`, `GET /health`. Interactive docs are at `/docs`.
+Runs are saved in SQLite, or in Postgres when `DATABASE_URL` is set.
+
+## Deploy to Spaces
+
+1. Create a Hugging Face Space with the **Docker** SDK (free CPU). Push this repo to it.
+2. The Space's `README.md` must start with this header:
+
+       ---
+       title: ReelRoom
+       sdk: docker
+       app_port: 7860
+       ---
+
+3. In the Space settings add these secrets (never commit them): `GEMINI_API_KEY`,
+   `PIXABAY_API_KEY`, and optionally `GROQ_API_KEY` and `DATABASE_URL`.
+4. `DATABASE_URL` is the Supabase **session-mode pooler** connection string. Without it runs are
+   kept in SQLite on the Space's disk and are lost when the Space restarts. The app creates its
+   tables in a separate `reelroom` schema, not in `public`, which Supabase exposes over its REST API.
+5. The first start downloads the Kokoro model files (about 350 MB), and Whisper downloads when the
+   first reel is made, so the first reel is slow. Free Spaces also sleep when idle and take about
+   30 seconds to wake.
+6. Outputs and cached responses older than 7 days are deleted at startup and every 24 hours
+   (`REELROOM_RETENTION_DAYS`, `CLEANUP_INTERVAL_HOURS`).
+7. Keep-alive: `.github/workflows/keepalive.yml` calls `/health` and the Supabase REST API every
+   3 days. Add the `SPACE_URL`, `SUPABASE_URL` and `SUPABASE_KEY` (anon key) repository secrets.
+
 ## Architecture
 
 TODO

@@ -36,6 +36,10 @@ The agent (`app/agents/agent.py`, `python -m app.agent`) runs:
 - Budgets per run: steps (node executions), retries (gate rejections), seconds inside nodes.
   A limit ends the run with status `stopped` and a reason.
 - Runs resume by thread id from the checkpointer (`CHECKPOINTER=sqlite`; Postgres in Part 7).
+- `app/api/main.py` serves the agent: `POST /runs`, `GET /runs/{id}`, `POST /runs/{id}/approve`,
+  `/reject`, `/resume`, `GET /runs/{id}/video`, `GET /health`, plus the Gradio UI at `/`.
+  Runs execute in background tasks, one at a time. Checkpoints go to Postgres (`DATABASE_URL`,
+  schema `reelroom`) or SQLite. Outputs older than 7 days are deleted at startup and daily.
 - Today `idea` is one LLM call. `trend_scout`, `shot_planner` and `clips` below are not built yet.
 
 1. `trend_scout`: ranks 5 ideas from Reddit, YouTube and Google Trends; skips failed sources

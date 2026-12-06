@@ -1,0 +1,34 @@
+# Free Spaces sleep and free Supabase projects pause when idle. This pings both every 3 days.
+# Add these repository secrets (Settings > Secrets and variables > Actions):
+#   SPACE_URL     like https://YOUR-NAME-reelroom.hf.space
+#   SUPABASE_URL  like https://abcdefgh.supabase.co
+#   SUPABASE_KEY  the project's anon (publishable) key, not the service-role key
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "0 6 */3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the Space (its /health also queries the database)
+        env:
+          SPACE_URL: ${{ secrets.SPACE_URL }}
+        run: |
+          test -n "$SPACE_URL" || { echo "SPACE_URL secret is not set"; exit 1; }
+          curl --fail --silent --show-error --retry 3 --retry-delay 30 --max-time 180 \
+            "${SPACE_URL%/}/health"
+
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" -a -n "$SUPABASE_KEY" || { echo "Supabase secrets are not set"; exit 1; }
+          curl --fail --silent --show-error --retry 3 --retry-delay 30 --max-time 60 \
+            --output /dev/null -H "apikey: ${SUPABASE_KEY}" "${SUPABASE_URL%/}/rest/v1/"

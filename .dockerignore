@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+.venv
+.cache
+outputs
+tests
+docs
+evals
+workers
+__pycache__
+*.egg-info
+.pytest_cache
+.ruff_cache
+*.sqlite
