@@ -17,9 +17,17 @@ def first_prompt(scene: Scene, backend: ImageBackend) -> str:
     return STYLE_PREFIX + scene.visual_prompt
 
 
-def render(backend: ImageBackend, prompt: str, stem: Path) -> Path:
-    """Generate one image and save it with the extension matching its format."""
-    data = backend.generate(prompt, REEL_SIZE)
+def render(
+    backend: ImageBackend, prompt: str, stem: Path, fallback_prompt: str | None = None
+) -> Path:
+    """Generate one image and save it with the extension matching its format.
+
+    A GPU backend with a stock fallback also gets the words to search for if it has to fall back.
+    """
+    if fallback_prompt and getattr(backend, "has_fallback", False):
+        data = backend.generate(prompt, REEL_SIZE, fallback_prompt=fallback_prompt)
+    else:
+        data = backend.generate(prompt, REEL_SIZE)
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.load()
@@ -35,6 +43,19 @@ def render(backend: ImageBackend, prompt: str, stem: Path) -> Path:
 def reel_dir(out_dir: Path, state: ReelState) -> Path:
     # Agent runs get their own folder, so two runs of one topic cannot overwrite each other.
     return out_dir / hashlib.sha256((state.topic + state.run_id).encode()).hexdigest()[:12]
+
+
+def stock_query(words: list[str]) -> str | None:
+    return STYLE_PREFIX + " ".join(words) if words else None
+
+
+def provenance(backend: ImageBackend) -> dict:
+    """Which backend really made the last image, and why not the first choice."""
+    return {
+        "source": getattr(backend, "source", backend.name),
+        "fallback_reason": getattr(backend, "reason", ""),
+        "gpu_seconds": getattr(backend, "gpu_seconds", 0.0),
+    }
 
 
 def load_used(backend: ImageBackend, state: ReelState) -> None:
@@ -77,16 +98,19 @@ def make_images(backend: ImageBackend, out_dir: Path):
                 prompt = f"{prompt} {words}"
                 wanted = f"{scene.visual_prompt} {words}"
             path = credit = None
+            found = {}
+            fallback = stock_query(words.split()) if only == number else stock_query(scene.keywords)
             try:
                 stem = reel_dir(out_dir, state) / f"scene{number}_try1{suffix}"
-                path = str(render(backend, prompt, stem))
+                path = str(render(backend, prompt, stem, fallback))
                 credit = getattr(backend, "credit", None)  # only stock photos have one
+                found = provenance(backend)
             except ImageError as exc:
                 log.append(f"images: scene {number}: {exc}")
                 if feedback and number in previous:
                     results.append(previous[number])  # keep the old picture
                     continue
-            item = {"scene": number, "prompt": prompt, "path": path, "credit": credit}
+            item = {"scene": number, "prompt": prompt, "path": path, "credit": credit, **found}
             if wanted:
                 item["wanted"] = wanted
             results.append(item)

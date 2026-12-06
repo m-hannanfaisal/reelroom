@@ -14,18 +14,27 @@ from app.agents.graph import VideoTools
 from app.agents.idea import make_idea
 from app.agents.images import make_images, reel_dir
 from app.agents.scriptwriter import make_scriptwriter
+from app.agents.shots import make_clips, make_shot_planner
 from app.agents.visual_critic import make_visual_critic
 from app.agents.voice import make_voice
 from app.core.llm import LLMClient
 from app.core.state import Budget, ReelState
+from app.tools.clips import ClipBackend
 from app.tools.images import ImageBackend
 
 # Dropped when the script is sent back: all of it belongs to the old script.
 SCRIPT_ASSETS = (
-    "images", "unchecked", "audio", "captions", "video", "qa", "gain_db", "image_feedback"
+    "images", "unchecked", "clips", "audio", "captions", "video", "qa", "gain_db",
+    "image_feedback",
 )  # fmt: skip
 REVISE_TARGETS = ("script", "images")
 AGENT_BUDGET = Budget(max_steps=40, max_retries=3, max_seconds=900)
+# Full mode: three clips can wait 10 minutes each on the GPU worker.
+FULL_BUDGET = Budget(max_steps=40, max_retries=3, max_seconds=3600)
+
+
+def budget_for(mode: str) -> Budget:
+    return FULL_BUDGET if mode == "full" else AGENT_BUDGET
 
 
 def guard(node: Callable[[ReelState], dict], clock: Callable[[], float]):
@@ -122,6 +131,30 @@ def approve_preview(state: ReelState) -> dict:
     return rejected(state, "revise_images", entry, assets=assets)
 
 
+def scene_report(state: ReelState) -> list[dict]:
+    """Per scene: which backend made the picture and the motion, and why not the first choice."""
+    clips = state.assets.get("clips", {})
+    rows = []
+    for item in state.assets.get("images", []):
+        clip = clips.get(str(item["scene"]), {})
+        rows.append(
+            {
+                "scene": item["scene"],
+                "image_source": item.get("source") or state.image_backend,
+                "image_note": item.get("fallback_reason", ""),
+                "motion": clip.get("source", "pan_zoom"),
+                "motion_note": clip.get("reason", ""),
+            }
+        )
+    return rows
+
+
+def gpu_seconds(state: ReelState) -> float:
+    images = sum(i.get("gpu_seconds") or 0.0 for i in state.assets.get("images", []))
+    clips = sum(c.get("gpu_seconds") or 0.0 for c in state.assets.get("clips", {}).values())
+    return round(images + clips, 1)
+
+
 def make_finish(out_dir: Path):
     def finish(state: ReelState) -> dict:
         script = state.script
@@ -142,7 +175,11 @@ def make_finish(out_dir: Path):
 
 
 def agent_nodes(
-    llm: LLMClient, images: ImageBackend, video: VideoTools, out_dir: Path
+    llm: LLMClient,
+    images: ImageBackend,
+    video: VideoTools,
+    out_dir: Path,
+    clip_backend: ClipBackend | None = None,
 ) -> dict[str, Callable]:
     return {
         "idea": make_idea(llm),
@@ -150,6 +187,8 @@ def agent_nodes(
         "approve_script": approve_script,
         "images": make_images(images, out_dir),
         "visual_critic": make_visual_critic(llm, images, out_dir),
+        "shot_planner": make_shot_planner(),
+        "clips": make_clips(clip_backend, out_dir) if clip_backend else (lambda state: {}),
         "voice": make_voice(video.tts, out_dir),
         "captions": make_captions(video.transcriber, out_dir),
         "editor": make_editor(out_dir),
@@ -160,8 +199,8 @@ def agent_nodes(
 
 
 NODE_NAMES = (
-    "idea", "scriptwriter", "approve_script", "images", "visual_critic", "voice",
-    "captions", "editor", "final_qa", "approve_preview", "finish",
+    "idea", "scriptwriter", "approve_script", "images", "visual_critic", "shot_planner", "clips",
+    "voice", "captions", "editor", "final_qa", "approve_preview", "finish",
 )  # fmt: skip
 
 
@@ -191,11 +230,19 @@ def build_agent(nodes: dict[str, Callable], checkpointer, clock=time.monotonic):
     )
     then("images", "visual_critic")
     # After an image-only redo the voice and captions are still good.
-    link(
-        "visual_critic",
-        lambda s: "editor" if "audio" in s.assets else "voice",
-        ["editor", "voice"],
-    )
+    def after_pictures(s: ReelState) -> str:
+        return "editor" if "audio" in s.assets else "voice"
+
+    if "shot_planner" in nodes:  # Full mode adds the clip steps; Demo goes straight on
+        link(
+            "visual_critic",
+            lambda s: "shot_planner" if s.mode == "full" else after_pictures(s),
+            ["shot_planner", "editor", "voice"],
+        )
+        then("shot_planner", "clips")
+        link("clips", after_pictures, ["editor", "voice"])
+    else:
+        link("visual_critic", after_pictures, ["editor", "voice"])
     then("voice", "captions")
     then("captions", "editor")
     then("editor", "final_qa")

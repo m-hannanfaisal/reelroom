@@ -8,6 +8,8 @@ import httpx
 from PIL import Image
 
 from app.core import cache
+from app.core.gpuconfig import ImageConfig
+from app.core.jobs import JobError, JobTimeout
 
 STYLE_PREFIX = "Cinematic photo, soft natural light, rich color, shallow depth of field. "
 REEL_SIZE = (1080, 1920)
@@ -107,13 +109,61 @@ def make_stock_backend() -> ImageBackend:
     return STOCK_PROVIDERS[provider]()
 
 
+BACKENDS = {"mock": MockBackend, "stock": make_stock_backend}
+
+
+class WorkerState:
+    """Shared by the image and clip backends of one run. Once the worker is seen to be off
+    (no Supabase settings, or a job nobody picked up), the rest of the run does not wait for it."""
+
+    def __init__(self, off: bool = False, reason: str = ""):
+        self.off, self.reason = off, reason
+
+
 class KaggleBackend:
-    """FLUX schnell or SDXL-Turbo through the GPU worker (Part 6)."""
+    """SDXL-Turbo through the GPU worker, with the stock backend as the fallback."""
 
     name = "kaggle"
+    has_fallback = True
 
-    def generate(self, prompt: str, size: tuple[int, int]) -> bytes:
-        raise NotImplementedError("the Kaggle image worker is not built yet (Part 6)")
+    def __init__(self, store, run_id: str, fallback: ImageBackend, worker: WorkerState, config=None):
+        self.store, self.run_id, self.fallback, self.worker = store, run_id, fallback, worker
+        self.config = config or ImageConfig.from_env()
+        self.source, self.reason, self.gpu_seconds = "kaggle", "", 0.0
+        self.count = 0
 
+    @property
+    def used(self) -> set:
+        return self.fallback.used if hasattr(self.fallback, "used") else set()
 
-BACKENDS = {"mock": MockBackend, "stock": make_stock_backend, "kaggle": KaggleBackend}
+    @property
+    def credit(self) -> dict | None:
+        return getattr(self.fallback, "credit", None) if self.source != "kaggle" else None
+
+    def generate(self, prompt: str, size: tuple[int, int], fallback_prompt: str | None = None) -> bytes:
+        self.source, self.reason, self.gpu_seconds = "kaggle", "", 0.0
+        if self.worker.off:
+            reason = self.worker.reason
+        else:
+            try:
+                return self._on_gpu(prompt)
+            except JobError as exc:
+                reason = self.worker.reason if self.worker.off else f"GPU image failed: {exc}"
+        self.source, self.reason = self.fallback.name, reason
+        data = self.fallback.generate(fallback_prompt or prompt, size)
+        return data
+
+    def _on_gpu(self, prompt: str) -> bytes:
+        self.count += 1
+        job_id = self.store.enqueue(self.run_id, "image", prompt, self.config.params())
+        try:
+            job = self.store.wait(job_id, self.config.timeout_s)
+        except JobTimeout as exc:
+            if not exc.started:
+                self.store.cancel_pending(job_id)
+                self.worker.off = True
+                self.worker.reason = "the GPU worker is off (no job was picked up), so stock photos were used"
+            raise
+        data = self.store.download(job["result_path"])
+        self.gpu_seconds = float(job.get("gpu_seconds") or 0.0)
+        return data

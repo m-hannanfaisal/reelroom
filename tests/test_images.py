@@ -15,7 +15,6 @@ from app.core.state import ReelState
 from app.tools.images import (
     STYLE_PREFIX,
     ImageError,
-    KaggleBackend,
     MockBackend,
     PixabayBackend,
     make_stock_backend,
@@ -154,11 +153,6 @@ def test_downscale_never_enlarges(tmp_path):
     Image.new("RGB", (100, 200)).save(tmp_path / "a.png")
     with Image.open(io.BytesIO(downscale(tmp_path / "a.png"))) as small:
         assert small.size == (100, 200)
-
-
-def test_kaggle_is_a_stub():
-    with pytest.raises(NotImplementedError):
-        KaggleBackend().generate("p", (1080, 1920))
 
 
 def test_rate_limit_stops_the_critic_for_the_rest_of_the_run():

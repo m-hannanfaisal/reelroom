@@ -56,6 +56,16 @@ def ken_burns_filter(seconds: float, zoom_in: bool = True) -> str:
     )
 
 
+def clip_scene_filter(seconds: float) -> str:
+    """Play the clip, then hold its last frame until the scene is `seconds` long."""
+    return (
+        f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+        f"crop={WIDTH}:{HEIGHT},fps={FPS},"
+        f"tpad=stop_mode=clone:stop_duration={seconds:.3f},trim=duration={seconds:.3f},"
+        "setpts=PTS-STARTPTS,setsar=1,format=yuv420p"
+    )
+
+
 def xfade_filter(slots: list[float], fade: float = FADE) -> str:
     """Join inputs 0..n-1 into [joined]. Each clip but the last is its slot plus the fade."""
     if len(slots) == 1:
@@ -101,6 +111,14 @@ def ken_burns_cmd(image: Path, out: Path, seconds: float, zoom_in: bool = True) 
     return [
         "-i", str(image), "-vf", ken_burns_filter(seconds, zoom_in),
         "-frames:v", str(round(seconds * FPS)),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out),
+    ]  # fmt: skip
+
+
+def clip_scene_cmd(clip: Path, out: Path, seconds: float) -> list[str]:
+    return [
+        "-i", str(clip), "-vf", clip_scene_filter(seconds),
+        "-frames:v", str(round(seconds * FPS)), "-an",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out),
     ]  # fmt: skip
 

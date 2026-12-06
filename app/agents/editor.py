@@ -34,6 +34,11 @@ def make_editor(out_dir: Path, music_dir: Path = MUSIC_DIR):
         slots = state.assets["audio"]["slots"]
         images = {item["scene"]: item["path"] for item in state.assets.get("images", [])}
         log = list(state.run_log)
+        ai_clips = {
+            int(key): record["path"]
+            for key, record in state.assets.get("clips", {}).items()
+            if record.get("source") == "ai_clip" and record.get("path") and Path(record["path"]).is_file()
+        }
         out = folder / "reel.mp4"
 
         def left() -> float:
@@ -47,6 +52,10 @@ def make_editor(out_dir: Path, music_dir: Path = MUSIC_DIR):
                 clips.append(clip)
                 if state.status == "qa_retry":
                     continue  # a loudness redo keeps the finished clips
+                if number in ai_clips:
+                    command = ffmpeg.clip_scene_cmd(Path(ai_clips[number]).resolve(), clip, seconds)
+                    ffmpeg.run(command, timeout=left())
+                    continue
                 if images.get(number):
                     image = Path(images[number]).resolve()
                 else:

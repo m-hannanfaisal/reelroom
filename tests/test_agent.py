@@ -276,7 +276,7 @@ def test_cli_gates_interrupt_and_resume(tmp_path, ready, monkeypatch, capsys):
     assert cli.main(["--resume", "unknown"], make_nodes=fake_speech) == 1
 
 
-def fake_speech(llm, images, video, out_dir):
+def fake_speech(llm, images, video, out_dir, clips=None):
     nodes = agent_nodes(llm, images, VideoTools(FakeTTS(), FakeWhisper()), out_dir)
     nodes["final_qa"] = make_final_qa(low=1, high=60)  # the fixture reel is about 3 s
     return nodes
