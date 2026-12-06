@@ -1,0 +1,9 @@
+# Installed on Kaggle only (the T4 image already has torch). Not part of the app's own install.
+diffusers>=0.33
+transformers
+accelerate
+sentencepiece
+imageio
+imageio-ffmpeg
+pillow
+supabase
