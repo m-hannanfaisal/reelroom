@@ -87,7 +87,24 @@ def run(
         last_job = clock()
 
 
-def main() -> int:
+def gpu_problem() -> str | None:
+    """Why this machine cannot run the models, or None. Checked before any job is claimed."""
+    try:
+        import torch
+    except ImportError:
+        return "torch is not installed"
+    if not torch.cuda.is_available():
+        return (
+            "no usable GPU (torch.cuda.is_available() is False). In Kaggle, open the notebook's "
+            "Settings > Accelerator and pick GPU T4, then restart the session"
+        )
+    return None
+
+
+def main(check_gpu=gpu_problem) -> int:
+    if problem := check_gpu():
+        say(f"not starting: {problem}")
+        return 1
     if not (os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SECRET_KEY")):
         say("SUPABASE_URL and SUPABASE_SECRET_KEY must be set")
         return 1

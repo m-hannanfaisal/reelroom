@@ -159,8 +159,15 @@ def test_idle_clock_restarts_after_each_job_and_runtime_is_capped():
     assert worker_module.MAX_RUNTIME_S == 11 * 3600 and worker_module.IDLE_EXIT_S == 600
 
 
+def test_worker_refuses_to_start_without_a_gpu(monkeypatch, capsys):
+    monkeypatch.setenv("SUPABASE_URL", "https://x.example")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "k")
+    assert worker_module.main(check_gpu=lambda: "no usable GPU") == 1
+    assert "no usable GPU" in capsys.readouterr().out
+
+
 def test_main_needs_its_settings_and_never_prints_them(monkeypatch, capsys):
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.setenv("SUPABASE_SECRET_KEY", "very-secret")
-    assert worker_module.main() == 1
+    assert worker_module.main(check_gpu=lambda: None) == 1
     assert "very-secret" not in capsys.readouterr().out

@@ -40,6 +40,9 @@ photos and pan/zoom, with the reason shown in the run summary.
    !python -m worker.worker
    ```
 
+The worker checks for a GPU first and exits with a message if there is none (it claims no jobs and
+downloads no models). If you see "no usable GPU", set the notebook's Accelerator to GPU T4 and restart.
+
 The worker leaves on its own after 10 minutes without a job, and after 11 hours (Kaggle stops a
 session at 12). Start a Full-mode run while it is running; the first job loads a model, which takes a
 minute or two. A job nobody picks up within 3 minutes (image) or 10 minutes (clip) falls back.
