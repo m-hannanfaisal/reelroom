@@ -9,7 +9,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langgraph.types import Command
 
-from app.agents.agent import agent_nodes, build_agent, run_config
+from app.agents.agent import AGENT_BUDGET, agent_nodes, build_agent, run_config
 from app.agents.graph import VideoTools
 from app.core.checkpoint import CheckpointError, open_checkpointer
 from app.core.llm import LLMClient, LLMError
@@ -17,8 +17,6 @@ from app.core.state import Budget, ReelState
 from app.tools.images import BACKENDS, ImageError
 from app.tools.transcribe import WhisperTranscriber
 from app.tools.tts import KokoroTTS
-
-AGENT_BUDGET = Budget(max_steps=40, max_retries=3, max_seconds=900)
 
 
 def ask(prompt: str, choices: tuple[str, ...] | None = None) -> str:

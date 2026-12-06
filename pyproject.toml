@@ -16,18 +16,21 @@ dependencies = [
     "imageio-ffmpeg",
     "kokoro-onnx",
     "langgraph",
+    "langgraph-checkpoint-postgres",
     "langgraph-checkpoint-sqlite",
     "numpy",
+    "psycopg[binary,pool]",
     "pillow",
     "pydantic>=2",
     "python-dotenv",
+    "uvicorn",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["app*", "ui*"]
 
 [tool.setuptools.package-data]
 app = ["prompts/*.md"]

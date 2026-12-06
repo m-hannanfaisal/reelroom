@@ -255,8 +255,8 @@ def test_stock_retry_searches_keywords_never_better_prompt():
 
 
 def test_other_checkpointers_are_refused(monkeypatch):
-    monkeypatch.setenv("CHECKPOINTER", "postgres")
-    with pytest.raises(CheckpointError, match="sqlite"), open_checkpointer():
+    monkeypatch.setenv("CHECKPOINTER", "redis")
+    with pytest.raises(CheckpointError, match="sqlite or postgres"), open_checkpointer():
         pass
 
 

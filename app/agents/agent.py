@@ -17,7 +17,7 @@ from app.agents.scriptwriter import make_scriptwriter
 from app.agents.visual_critic import make_visual_critic
 from app.agents.voice import make_voice
 from app.core.llm import LLMClient
-from app.core.state import ReelState
+from app.core.state import Budget, ReelState
 from app.tools.images import ImageBackend
 
 # Dropped when the script is sent back: all of it belongs to the old script.
@@ -25,6 +25,7 @@ SCRIPT_ASSETS = (
     "images", "unchecked", "audio", "captions", "video", "qa", "gain_db", "image_feedback"
 )  # fmt: skip
 REVISE_TARGETS = ("script", "images")
+AGENT_BUDGET = Budget(max_steps=40, max_retries=3, max_seconds=900)
 
 
 def guard(node: Callable[[ReelState], dict], clock: Callable[[], float]):
@@ -156,6 +157,12 @@ def agent_nodes(
         "approve_preview": approve_preview,
         "finish": make_finish(out_dir),
     }
+
+
+NODE_NAMES = (
+    "idea", "scriptwriter", "approve_script", "images", "visual_critic", "voice",
+    "captions", "editor", "final_qa", "approve_preview", "finish",
+)  # fmt: skip
 
 
 def route(choose: Callable[[ReelState], str]):
