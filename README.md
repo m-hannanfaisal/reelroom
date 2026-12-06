@@ -4,7 +4,20 @@ Takes a niche and a goal and returns a finished 9:16 reel. Work in progress.
 
 ## Demo and Full modes
 
-TODO. See [docs/SPEC.md](docs/SPEC.md).
+**Demo** needs no GPU: stock photos (Pixabay) with pan and zoom. **Full** adds AI images
+(SDXL-Turbo) and up to 3 AI clips (LTX-Video) made by a worker on a free Kaggle GPU. The app and the
+worker meet in a Supabase job queue, so the worker can be off: Full mode then falls back to stock
+photos and pan/zoom, and the run summary says which backend made each scene and why.
+
+Set up Full mode: run `supabase/migrations/001_jobs.sql` in the Supabase SQL editor, set `SUPABASE_URL` and
+`SUPABASE_SECRET_KEY` on the app, and start the worker as described in [worker/README.md](worker/README.md).
+Then use `python -m app.agent --topic "..." --mode full`, or pick Full in the web UI.
+
+Model licenses: SDXL-Turbo is under a non-commercial research license (commercial use needs a Stability
+membership); LTX-Video has its own license. Check both before publishing reels. Music licenses are in
+`assets/music/LICENSES.md`.
+
+More in [docs/SPEC.md](docs/SPEC.md).
 
 ## Setup
 

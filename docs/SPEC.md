@@ -9,21 +9,30 @@ A person approves the script and the final cut. Free tools only.
 | | Demo | Full |
 |---|---|---|
 | GPU | none | Kaggle GPU worker |
-| Images | stock photos (Pixabay) | FLUX.1 schnell or SDXL-Turbo |
-| Motion | pan and zoom on stills | up to 3 AI clips (3–5 s), pan and zoom for the rest |
+| Images | stock photos (Pixabay) | SDXL-Turbo (fp16, 2 steps, 512x896) |
+| Motion | pan and zoom on stills | up to 3 AI clips (LTX-Video, 49 frames, about 2 s, held on the last frame), pan and zoom for the rest |
 
-Tests and CI use a third, mock image backend.
+Tests and CI use a third, mock image backend. FLUX.1 schnell was not used (see `docs/gpu-spike.md`).
 
 ### Full mode contract
 
-- The app never calls Kaggle directly. It queues rows in a Supabase `jobs` table; the worker
-  notebook pulls them, renders, uploads to Supabase Storage and marks them done.
-- Columns: `id`, `kind` (image, clip), `prompt`, `input_image_url`,
-  `status` (queued, running, done, failed), `output_url`, `attempts`.
-- The worker records errors and increments `attempts`. The graph polls with a timeout.
+- The app never calls Kaggle directly. It queues rows in the Supabase `jobs` table
+  (`supabase/migrations/001_jobs.sql`); the worker (`worker/`) claims them with the `claim_job()`
+  function (`FOR UPDATE SKIP LOCKED`), uploads to the private `assets` bucket and marks them done.
+- Columns: `id`, `run_id`, `kind` (image, clip), `prompt`, `input_path`, `params`, `status`
+  (pending, running, done, failed), `result_path`, `attempts`, `error`, `gpu_seconds`, `locked_at`,
+  `created_at`, `updated_at`. RLS is on with no policies; only the secret key (server side) gets in.
+- A job stuck `running` for 15 minutes goes back to `pending`; after 3 attempts it fails.
+- Image timeout 3 minutes, clip timeout 10 minutes (each clip waited for in turn). A job nobody
+  picks up marks the worker as off for the rest of the run and is cancelled, so later scenes do not wait.
+- Clip settings (`CLIP_STEPS`, `CLIP_WIDTH`/`CLIP_HEIGHT`, `CLIP_FRAMES` = 8n+1, negative prompt,
+  prompt template `app/prompts/clip.md`) live in `app/core/gpuconfig.py` and are read from env.
+- Each scene has a one-sentence `motion` (who moves how, camera, lighting) from the scriptwriter. It is the
+  clip prompt. The `shot_planner` picks at most 3 scenes with the most movement words.
 - **Full mode always falls back to Demo behavior.** Worker off, job failed or timed out:
-  use a stock photo and/or a `motion_still`, log why, and finish the reel.
-- If no clip model fits the GPU (Part 1 spike), Full mode uses motion effects and the README says so.
+  use a stock photo and/or a `motion_still`, log why, and finish the reel. The run summary shows,
+  per scene, the backend actually used, the reason for any fallback, and GPU seconds.
+- Full mode's default time budget is 3600 s (Demo 900 s).
 
 ## Graph nodes
 
@@ -31,6 +40,8 @@ The agent (`app/agents/agent.py`, `python -m app.agent`) runs:
 
     idea -> scriptwriter -> approve_script -> images -> visual_critic -> voice -> captions
          -> editor -> final_qa (-> editor, once per run) -> approve_preview -> finish
+
+Full mode adds `shot_planner -> clips` between `visual_critic` and `voice`; Demo skips them.
 
 - Gate 1 reject sends feedback to `scriptwriter`. Gate 2 reject goes to `scriptwriter` or `images`.
 - Budgets per run: steps (node executions), retries (gate rejections), seconds inside nodes.
@@ -40,12 +51,12 @@ The agent (`app/agents/agent.py`, `python -m app.agent`) runs:
   `/reject`, `/resume`, `GET /runs/{id}/video`, `GET /health`, plus the Gradio UI at `/`.
   Runs execute in background tasks, one at a time. Checkpoints go to Postgres (`DATABASE_URL`,
   schema `reelroom`) or SQLite. Outputs older than 7 days are deleted at startup and daily.
-- Today `idea` is one LLM call. `trend_scout`, `shot_planner` and `clips` below are not built yet.
+- Today `idea` is one LLM call. `trend_scout` below is not built yet.
 
 1. `trend_scout`: ranks 5 ideas from Reddit, YouTube and Google Trends; skips failed sources
 2. `scriptwriter`: schema-valid script (hook, 4–6 scenes, cta, caption, hashtags), 30–45 s
 3. `approve_script`: gate 1, interrupt to approve or edit
-4. `shot_planner`: per scene `ai_clip`, `motion_still` or `text_card`, with a one-line reason
+4. `shot_planner`: Full mode, no LLM; per scene `ai_clip` (max 3) or `motion_still`, with a one-line reason
 5. `images`: one image per scene through `generate(prompt, size)` (kaggle, stock, mock)
 6. `visual_critic`: scores 1–10; below 7 regenerates, max 2 retries, then keeps the best
 7. `clips`: Full mode only; queues and polls clip jobs, downgrades on timeout
