@@ -26,6 +26,7 @@ def test_sql_has_the_queue_rules():
         "enable row level security",
         "on conflict (id) do update set public = false",
         "grant execute on function public.claim_job() to service_role",
+        "grant select, insert, update, delete on table public.jobs to service_role",
         "revoke all on function public.claim_job() from public, anon, authenticated",
     ):
         assert needle in text, needle

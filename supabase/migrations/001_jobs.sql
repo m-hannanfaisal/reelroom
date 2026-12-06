@@ -28,6 +28,9 @@ create index if not exists jobs_run_idx on public.jobs (run_id);
 alter table public.jobs enable row level security;
 -- No policies on purpose.
 
+-- The secret key acts as service_role. Newer projects do not grant it new tables by default.
+grant select, insert, update, delete on table public.jobs to service_role;
+
 create or replace function public.jobs_touch_updated_at() returns trigger
 language plpgsql as $$
 begin
